@@ -25,6 +25,15 @@ function cacheKey(symbol) {
   return `ph1:${symbol}`;
 }
 
+function metaKey(symbol) {
+  return `ph1meta:${symbol}`;
+}
+
+function localDay() {
+  const n = new Date();
+  return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,"0")}-${String(n.getDate()).padStart(2,"0")}`;
+}
+
 function loadCache(symbol) {
   try { return JSON.parse(localStorage.getItem(cacheKey(symbol)) || "{}"); }
   catch { return {}; }
@@ -32,6 +41,15 @@ function loadCache(symbol) {
 
 function saveCache(symbol, data) {
   try { localStorage.setItem(cacheKey(symbol), JSON.stringify(data)); } catch {}
+}
+
+function loadMeta(symbol) {
+  try { return JSON.parse(localStorage.getItem(metaKey(symbol)) || "{}"); }
+  catch { return {}; }
+}
+
+function saveMeta(symbol, data) {
+  try { localStorage.setItem(metaKey(symbol), JSON.stringify(data)); } catch {}
 }
 
 async function fetchYFMonthly(symbol) {
@@ -93,9 +111,16 @@ async function fetchMFMonthly(schemeCode) {
 export async function getMonthlyHistory(symbol, type = "stock") {
   const cached = loadCache(symbol);
   const ym     = nowYM();
+  const day    = localDay();
+  const meta   = loadMeta(symbol);
 
   // Skip network if current month is already in cache
   if (Object.keys(cached).length > 0 && cached[ym] != null) return cached;
+  // Cache an unsuccessful current-month attempt for the day as well. This
+  // avoids retrying before the provider publishes a new monthly value.
+  if (meta.lastAttemptDay === day) return cached;
+
+  saveMeta(symbol, { lastAttemptDay: day });
 
   let fresh;
   try {
@@ -121,6 +146,6 @@ export async function getMonthlyHistory(symbol, type = "stock") {
 /** Clear all cached price history (call from dev console if needed). */
 export function clearPriceHistoryCache() {
   for (const key of Object.keys(localStorage)) {
-    if (key.startsWith("ph1:")) localStorage.removeItem(key);
+    if (key.startsWith("ph1:") || key.startsWith("ph1meta:")) localStorage.removeItem(key);
   }
 }

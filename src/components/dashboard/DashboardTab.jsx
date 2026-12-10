@@ -5,6 +5,7 @@ import { PERSONS, MONTHS, MONTH_FULL } from "../../lib/constants";
 import { getDerivedHoldings } from "../../lib/derivedHoldings";
 import { fetchAllPricesWithChange, fetchAllPricesAtDate, getCurrentValueINR } from "../../lib/priceService";
 import { getUpcomingVests } from "../../lib/grantUtils";
+import { normalizeSymbol } from "../../lib/twelveData";
 import { DEFAULT_CATEGORIES } from "../expenses/DailyExpensesTab";
 
 const DEFAULT_COMMITTED_IDS = new Set(["rent", "utilities"]);
@@ -520,7 +521,7 @@ export default function DashboardTab({
       nw += val;
 
       const sym = h.type === "us_stock" ? h.symbol
-                : h.type === "in_stock" ? (h.symbol && !/\.(NS|BO)$/i.test(h.symbol) ? h.symbol + ".NS" : h.symbol)
+                : h.type === "in_stock" ? normalizeSymbol(h.symbol)
                 : h.type === "mf"       ? h.schemeCode
                 : null;
       const pct = sym ? changeMap[sym] : null;

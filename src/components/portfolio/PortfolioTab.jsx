@@ -3,6 +3,7 @@ import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis,
          Tooltip, ResponsiveContainer, Label } from "recharts";
 import { T } from "../../lib/theme";
 import { getDerivedHoldings } from "../../lib/derivedHoldings";
+import { normalizeSymbol } from "../../lib/twelveData";
 import { portfolioXIRR } from "../../lib/xirr";
 import { fetchAllPricesWithChange, fetchAllPrices, getCurrentValueINR } from "../../lib/priceService";
 import { fetchHistoricalUSDINR } from "../../lib/historicalFX";
@@ -843,7 +844,7 @@ function HoldingsView({ grouped, priceMap, usdinr, sortBy = "value", changeMap =
                       const h = lots[0];
                       if (!h) return null;
                       if (h.type === "us_stock") return h.symbol;
-                      if (h.type === "in_stock") return h.symbol && !/\.(NS|BO)$/i.test(h.symbol) ? h.symbol + ".NS" : h.symbol;
+                      if (h.type === "in_stock") return normalizeSymbol(h.symbol);
                       if (h.type === "mf")       return h.schemeCode;
                       return null;
                     };
@@ -1068,7 +1069,7 @@ export default function PortfolioTab({
     [derivedHoldings, holdingsData],
   );
 
-  const fetchPrices = useCallback(async () => {
+  const fetchPrices = useCallback(async (force = false) => {
     setFetching(true);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ phase: "loading", fetched: 0, total: 0, label: "" });
@@ -1077,7 +1078,7 @@ export default function PortfolioTab({
       setToast({ phase: "loading", fetched, total, label });
 
     const { priceMap: map, changeMap: chg, prevCloseMap: pcm, fetched: count } =
-      await fetchAllPricesWithChange(allHoldings, onProgress);
+      await fetchAllPricesWithChange(allHoldings, onProgress, { force });
 
     // Override MSFT/NVDA prices with liveData for correct current valuation.
     // Do NOT recompute changePct from liveData — 1D change is the previous session's
@@ -1144,7 +1145,7 @@ export default function PortfolioTab({
 
     for (const h of filteredEnriched) {
       const sym = h.type === "us_stock" ? h.symbol
-                : h.type === "in_stock" ? (h.symbol && !/\.(NS|BO)$/i.test(h.symbol) ? h.symbol + ".NS" : h.symbol)
+                : h.type === "in_stock" ? normalizeSymbol(h.symbol)
                 : h.type === "mf"       ? h.schemeCode
                 : null;
       const pct = sym ? changeMap[sym] : null;
@@ -1290,7 +1291,7 @@ export default function PortfolioTab({
               {staleMins}m ago
             </span>
           )}
-          <button onClick={fetchPrices} disabled={fetching}
+          <button onClick={() => fetchPrices(true)} disabled={fetching}
             style={{ padding:"6px 14px", background:T.card, border:`1px solid ${T.border}`,
               borderRadius:"8px", color:T.textDim, fontSize:"12px", fontWeight:600, cursor:"pointer", flexShrink:0 }}>
             {fetching ? "…" : "↻"}

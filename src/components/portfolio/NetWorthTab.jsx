@@ -30,10 +30,10 @@ export default function NetWorthTab({ holdings, liveData, onAddHolding, onDelete
 
   const usdinr = liveData?.USDINR || 85;
 
-  const refreshPrices = useCallback(async () => {
+  const refreshPrices = useCallback(async (force = false) => {
     if (!holdings.length) return;
     setPricesLoading(true);
-    const map = await fetchAllPrices(holdings);
+    const map = await fetchAllPrices(holdings, { force });
     setPriceMap(map);
     setPricesFetchedAt(Date.now());
     setPricesLoading(false);
@@ -96,7 +96,7 @@ export default function NetWorthTab({ holdings, liveData, onAddHolding, onDelete
               </div>
             )}
           </div>
-          <button onClick={refreshPrices} disabled={pricesLoading}
+          <button onClick={() => refreshPrices(true)} disabled={pricesLoading}
             style={{ padding:"8px 16px", background:"transparent", border:`1px solid ${T.border}`,
               borderRadius:"8px", color:pricesLoading?T.textMuted:T.textDim,
               fontSize:"12px", fontWeight:600, cursor:"pointer" }}>

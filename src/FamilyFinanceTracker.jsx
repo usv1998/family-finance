@@ -181,10 +181,10 @@ export default function FamilyFinanceTracker() {
     retirementData,
   ]);
 
-  const refreshMarket = useCallback(async () => {
+  const refreshMarket = useCallback(async (force = false) => {
     setRefreshing(true);
     try {
-      const result = await fetchLiveData();
+      const result = await fetchLiveData({ force });
       setLiveData(prev => ({
         MSFT:    result.MSFT    ?? prev.MSFT,
         NVDA:    result.NVDA    ?? prev.NVDA,
@@ -852,7 +852,7 @@ export default function FamilyFinanceTracker() {
               </div>
             </div>
             <div style={{ display:"flex", gap:"10px", alignItems:"center", flexWrap:"wrap" }}>
-              <LiveStrip liveData={liveData} onRefresh={refreshMarket} refreshing={refreshing}/>
+              <LiveStrip liveData={liveData} onRefresh={() => refreshMarket(true)} refreshing={refreshing}/>
               {supabase && (
                 <>
                   <div title={syncTitle} style={{ display:"flex", alignItems:"center", gap:"6px", fontSize:"11px", color:syncColor, fontWeight:600 }}>

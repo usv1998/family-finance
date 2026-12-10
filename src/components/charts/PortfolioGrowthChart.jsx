@@ -9,9 +9,9 @@ import { getMonthlyHistory } from "../../lib/priceHistory";
 
 // ── Benchmarks ────────────────────────────────────────────────────────────────
 const BENCHMARKS = [
-  { key:"nifty", label:"Nifty 50",      symbol:"^NSEI",       color:T.blue,    type:"stock" },
-  { key:"sp500", label:"S&P 500 (₹)",   symbol:"^GSPC",       color:T.purple,  type:"stock" },
-  { key:"gold",  label:"Gold",           symbol:"GOLDBEES.NS", color:"#EAB308", type:"stock" },
+  { key:"nifty", label:"Nifty 50",      symbol:"NIFTY 50",       color:T.blue,    type:"stock" },
+  { key:"sp500", label:"S&P 500 (₹)",   symbol:"S&P 500",        color:T.purple,  type:"stock" },
+  { key:"gold",  label:"Gold",           symbol:"GOLDBEES:NSE",  color:"#EAB308", type:"stock" },
 ];
 
 const RANGES = [
@@ -244,7 +244,7 @@ export default function PortfolioGrowthChart({ equityHoldings, liveData }) {
       if (h.type === "us_stock" && h.symbol && (h.quantity||0) > 0)
         m.set(h.symbol, "stock");
       else if (h.type === "in_stock" && h.symbol && (h.quantity||0) > 0)
-        m.set(/\.(NS|BO)$/i.test(h.symbol) ? h.symbol : h.symbol + ".NS", "stock");
+        m.set(h.symbol, "stock");
       else if (h.type === "mf" && h.schemeCode && (h.units||0) > 0)
         m.set(String(h.schemeCode), "mf");
     }
@@ -314,7 +314,7 @@ export default function PortfolioGrowthChart({ equityHoldings, liveData }) {
           const p = nearestPrice(portfolioHistories[h.symbol] || {}, ym);
           val += p != null ? h.quantity * p * fx : (h.costBasisINR || 0);
         } else if (h.type === "in_stock") {
-          const sym = /\.(NS|BO)$/i.test(h.symbol) ? h.symbol : h.symbol + ".NS";
+          const sym = h.symbol;
           const p   = nearestPrice(portfolioHistories[sym] || {}, ym);
           val += p != null ? h.quantity * p : (h.costBasisINR || 0);
         } else if (h.type === "mf" && (h.units||0) > 0) {
@@ -522,7 +522,7 @@ export default function PortfolioGrowthChart({ equityHoldings, liveData }) {
       </ResponsiveContainer>
 
       <div style={{ fontSize:"10px", color:T.textMuted, marginTop:"10px", lineHeight:1.6 }}>
-        Gold = GOLDBEES.NS · Nifty = ^NSEI · S&amp;P 500 via ^GSPC × USD/INR history
+        Gold = GOLDBEES:NSE · Nifty 50 and S&amp;P 500 use Twelve Data symbols × USD/INR history
         · Prices cached locally after first fetch
       </div>
 

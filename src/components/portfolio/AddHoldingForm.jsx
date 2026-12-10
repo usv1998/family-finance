@@ -3,6 +3,7 @@ import { T } from "../../lib/theme";
 import { genId } from "../../lib/formatters";
 import { PERSONS } from "../../lib/constants";
 import { searchMF } from "../../lib/priceService";
+import { searchTwelveDataSymbols } from "../../lib/twelveData";
 import { fetchHistoricalUSDINR } from "../../lib/historicalFX";
 
 export const TYPE_META = {
@@ -40,6 +41,9 @@ export default function AddHoldingForm({ onAdd, onClose }) {
   const [mfSearching, setMfSearching] = useState(false);
   const [mfSelected, setMfSelected]   = useState(null);
   const [fxFetching, setFxFetching]   = useState(false);
+  const [stockQuery, setStockQuery] = useState("");
+  const [stockResults, setStockResults] = useState([]);
+  const [stockSearching, setStockSearching] = useState(false);
   const timerRef = useRef(null);
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
@@ -74,6 +78,27 @@ export default function AddHoldingForm({ onAdd, onClose }) {
     setMfResults([]);
     set("schemeCode", String(fund.schemeCode));
     set("name", fund.schemeName);
+  };
+
+  const handleStockSearch = (q) => {
+    setStockQuery(q);
+    setStockResults([]);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    if (!q.trim()) return;
+    timerRef.current = setTimeout(async () => {
+      setStockSearching(true);
+      const res = await searchTwelveDataSymbols(q, "XNSE");
+      setStockResults(res.slice(0, 12));
+      setStockSearching(false);
+    }, 400);
+  };
+
+  const selectStock = (stock) => {
+    const symbol = stock.symbol || "";
+    set("symbol", symbol);
+    set("name", stock.instrument_name || stock.name || symbol);
+    setStockQuery(symbol);
+    setStockResults([]);
   };
 
   const handleSubmit = () => {
@@ -204,13 +229,27 @@ export default function AddHoldingForm({ onAdd, onClose }) {
         {/* Indian Stock */}
         {form.type === "in_stock" && (<>
           <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:"12px" }}>
-            <div>
-              {label("NSE SYMBOL (e.g. RELIANCE.NS)")}
-              <input style={inp} value={form.symbol} onChange={e=>set("symbol",e.target.value)} placeholder="RELIANCE.NS"/>
+            <div style={{ position:"relative" }}>
+              {label("SEARCH NSE STOCK")}
+              <input style={inp} value={stockQuery} onChange={e=>handleStockSearch(e.target.value)} placeholder="e.g. Reliance or RELIANCE:NSE"/>
+              {stockSearching && <span style={{ position:"absolute", right:"10px", top:"30px", fontSize:"10px", color:T.textMuted }}>Searching…</span>}
+              {stockResults.length > 0 && (
+                <div style={{ position:"absolute", top:"100%", left:0, right:0, background:T.card,
+                  border:`1px solid ${T.border}`, borderRadius:"8px", zIndex:10,
+                  maxHeight:"200px", overflowY:"auto", marginTop:"4px" }}>
+                  {stockResults.map(stock => (
+                    <div key={`${stock.symbol}-${stock.exchange}`} onClick={() => selectStock(stock)}
+                      style={{ padding:"8px 12px", cursor:"pointer", borderBottom:`1px solid ${T.border}22`, fontSize:"12px", color:T.text }}>
+                      <div style={{ fontWeight:600 }}>{stock.symbol}</div>
+                      <div style={{ fontSize:"10px", color:T.textMuted }}>{stock.instrument_name || stock.name} · {stock.exchange || "NSE"}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
             <div>
-              {label("NAME (optional)")}
-              <input style={inp} value={form.name} onChange={e=>set("name",e.target.value)} placeholder="Reliance Industries"/>
+              {label("TWELVE DATA SYMBOL")}
+              <input style={inp} value={form.symbol} onChange={e=>{ set("symbol",e.target.value.toUpperCase()); setStockQuery(e.target.value.toUpperCase()); }} placeholder="RELIANCE:NSE"/>
             </div>
           </div>
           <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:"12px" }}>

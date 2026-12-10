@@ -9,14 +9,30 @@ import {
   fetchStockPriceAtDateTD,
   fetchStockPriceTD,
   fetchStockPriceWithChangeTD,
+  normalizeSymbol,
 } from "./twelveData";
 
 const MF_BASE = "https://api.mfapi.in/mf";
+const MF_DAY_CACHE_KEY = "dk:mf-nav-day:v1";
 
-// Fetch a stock price. US stocks return USD; Indian .NS/.BO stocks return INR.
-export async function fetchStockPrice(symbol) {
+function localDayKey() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+function readMfDayCache() {
+  try { return JSON.parse(localStorage.getItem(MF_DAY_CACHE_KEY) || "{}"); }
+  catch { return {}; }
+}
+
+function writeMfDayCache(cache) {
+  try { localStorage.setItem(MF_DAY_CACHE_KEY, JSON.stringify(cache)); } catch {}
+}
+
+// Fetch a stock price. US stocks return USD; Indian Twelve Data exchange symbols return INR.
+export async function fetchStockPrice(symbol, options) {
   try {
-    return await fetchStockPriceTD(symbol);
+    return await fetchStockPriceTD(symbol, options);
   } catch { return null; }
 }
 
@@ -26,25 +42,24 @@ export async function fetchStockPrice(symbol) {
 // changePct = (yesterday close - day-before-yesterday close) / day-before-yesterday close
 // This always shows the previous completed session's move, not today's intraday recovery.
 // e.g. if NVDA crashed yesterday but is recovering today, this correctly shows the crash.
-export async function fetchStockPriceWithChange(symbol) {
+export async function fetchStockPriceWithChange(symbol, options) {
   try {
-    return await fetchStockPriceWithChangeTD(symbol);
+    return await fetchStockPriceWithChangeTD(symbol, options);
   } catch { return null; }
 }
 
 // Fetch prices + 1D change for all stock+MF holdings.
 // onProgress(fetched, total, label) called as each price resolves.
 // Returns { priceMap, changeMap } where changeMap: { symbol: changePct% }
-export async function fetchAllPricesWithChange(holdings, onProgress) {
+function stockKey(holding) {
+  return normalizeSymbol(holding.symbol);
+}
+
+export async function fetchAllPricesWithChange(holdings, onProgress, { force = false } = {}) {
   const stockSymbols = [...new Set(
     holdings
       .filter(h => h.type === "us_stock" || h.type === "in_stock")
-      .map(h => {
-        if (h.type === "in_stock" && h.symbol && !/\.(NS|BO)$/i.test(h.symbol)) {
-          return h.symbol + ".NS";
-        }
-        return h.symbol;
-      }).filter(Boolean)
+      .map(stockKey).filter(Boolean)
   )];
   const mfCodes = [...new Set(
     holdings.filter(h => h.type === "mf").map(h => h.schemeCode).filter(Boolean)
@@ -56,7 +71,7 @@ export async function fetchAllPricesWithChange(holdings, onProgress) {
 
   const [stockResults, mfResults] = await Promise.all([
     Promise.allSettled(stockSymbols.map(s =>
-      fetchStockPriceWithChange(s)
+      fetchStockPriceWithChange(s, { force })
         .then(r => { tick(s); return { k: s, price: r?.price, changePct: r?.changePct, prevClose: r?.prevClose }; })
         .catch(() => { tick(s); return { k: s, price: null }; })
     )),
@@ -85,17 +100,33 @@ export async function fetchAllPricesWithChange(holdings, onProgress) {
 // Returns { price, changePct } or null.
 export async function fetchMFNavWithChange(schemeCode) {
   try {
+    const code = String(schemeCode);
+    const day = localDayKey();
+    const cache = readMfDayCache();
+    if (cache[day]?.[code]) return cache[day][code];
+
     const res  = await fetch(`${MF_BASE}/${schemeCode}`, { cache: "no-store" });
     if (!res.ok) return null;
     const json = await res.json();
-    const data = json?.data;
-    if (!data?.length) return null;
+    let data = Array.isArray(json?.data) ? json.data : [];
+    // Some valid schemes intermittently return an empty full-history payload.
+    // The latest endpoint is enough for current valuation and uses a smaller response.
+    if (data.length === 0) {
+      const latestRes = await fetch(`${MF_BASE}/${schemeCode}/latest`, { cache: "no-store" });
+      if (!latestRes.ok) return null;
+      const latestJson = await latestRes.json();
+      data = Array.isArray(latestJson?.data) ? latestJson.data : [];
+    }
+    if (!data.length) return null;
     const todayNav  = parseFloat(data[0]?.nav) || null;
     const prevNav   = data.length > 1 ? parseFloat(data[1]?.nav) || null : null;
     const changePct = todayNav != null && prevNav != null && prevNav > 0
       ? (todayNav - prevNav) / prevNav * 100
       : null;
-    return { price: todayNav, changePct };
+    const result = { price: todayNav, changePct };
+    cache[day] = { ...(cache[day] || {}), [code]: result };
+    writeMfDayCache(cache);
+    return result;
   } catch { return null; }
 }
 
@@ -149,11 +180,7 @@ export async function fetchAllPricesAtDate(holdings, targetDate) {
   const stockSymbols = [...new Set(
     holdings
       .filter(h => h.type === "us_stock" || h.type === "in_stock")
-      .map(h => {
-        if (h.type === "in_stock" && h.symbol && !/\.(NS|BO)$/i.test(h.symbol))
-          return h.symbol + ".NS";
-        return h.symbol;
-      }).filter(Boolean)
+      .map(stockKey).filter(Boolean)
   )];
   const mfCodes = [...new Set(
     holdings.filter(h => h.type === "mf").map(h => h.schemeCode).filter(Boolean)
@@ -182,10 +209,34 @@ export async function fetchAllPricesAtDate(holdings, targetDate) {
 // Fetch latest NAV for an AMFI scheme code (price only, no change).
 export async function fetchMFNav(schemeCode) {
   try {
+    const code = String(schemeCode);
+    const day = localDayKey();
+    const cache = readMfDayCache();
+    if (cache[day]?.[code]) return cache[day][code].price;
+
     const res  = await fetch(`${MF_BASE}/${schemeCode}`, { cache: "no-store" });
     if (!res.ok) return null;
     const json = await res.json();
-    return parseFloat(json?.data?.[0]?.nav) || null;
+    if (Array.isArray(json?.data) && json.data.length > 0) {
+      const price = parseFloat(json.data[0]?.nav) || null;
+      const previous = json.data.length > 1 ? parseFloat(json.data[1]?.nav) || null : null;
+      const changePct = price != null && previous != null && previous > 0
+        ? ((price - previous) / previous) * 100 : null;
+      if (price != null) {
+        cache[day] = { ...(cache[day] || {}), [code]: { price, changePct } };
+        writeMfDayCache(cache);
+      }
+      return price;
+    }
+    const latestRes = await fetch(`${MF_BASE}/${schemeCode}/latest`, { cache: "no-store" });
+    if (!latestRes.ok) return null;
+    const latestJson = await latestRes.json();
+    const price = parseFloat(latestJson?.data?.[0]?.nav) || null;
+    if (price != null) {
+      cache[day] = { ...(cache[day] || {}), [code]: { price, changePct: null } };
+      writeMfDayCache(cache);
+    }
+    return price;
   } catch { return null; }
 }
 
@@ -214,9 +265,7 @@ export function getCurrentValueINR(holding, priceMap, usdinr = 85) {
       return p != null ? holding.quantity * p * usdinr : null;
     }
     case "in_stock": {
-      // Stored without suffix; price map keyed with .NS appended for Yahoo
-      const key = holding.symbol && !/\.(NS|BO)$/i.test(holding.symbol)
-        ? holding.symbol + ".NS" : holding.symbol;
+      const key = normalizeSymbol(holding.symbol);
       const p = priceMap?.[key] ?? priceMap?.[holding.symbol];
       return p != null ? holding.quantity * p : null;
     }
@@ -250,25 +299,19 @@ export function getGainINR(holding, currentValue) {
 }
 
 // Fetch prices for all holdings in one parallel batch.
-// Returns priceMap keyed by symbol (stocks) or schemeCode (MFs).
-// Indian stocks are stored without suffix; Yahoo requires .NS for NSE.
-export async function fetchAllPrices(holdings) {
+// Returns priceMap keyed by Twelve Data symbol (stocks) or schemeCode (MFs).
+export async function fetchAllPrices(holdings, { force = false } = {}) {
   const stockSymbols = [...new Set(
     holdings
       .filter(h => h.type === "us_stock" || h.type === "in_stock")
-      .map(h => {
-        if (h.type === "in_stock" && h.symbol && !/\.(NS|BO)$/i.test(h.symbol)) {
-          return h.symbol + ".NS";
-        }
-        return h.symbol;
-      }).filter(Boolean)
+      .map(stockKey).filter(Boolean)
   )];
   const mfCodes = [...new Set(
     holdings.filter(h => h.type === "mf").map(h => h.schemeCode).filter(Boolean)
   )];
 
   const results = await Promise.allSettled([
-    ...stockSymbols.map(s => fetchStockPrice(s).then(p => ({ k: s,     v: p }))),
+    ...stockSymbols.map(s => fetchStockPrice(s, { force }).then(p => ({ k: s, v: p }))),
     ...mfCodes.map(c =>     fetchMFNav(c).then(n =>     ({ k: c,     v: n }))),
   ]);
 

@@ -6,14 +6,14 @@ import { fetchStockPriceTD } from "./twelveData";
 
 const FOREX_URL = "https://open.er-api.com/v6/latest/USD";
 
-async function fetchYFPrice(symbol) {
-  return fetchStockPriceTD(symbol);
+async function fetchMarketPrice(symbol, options) {
+  return fetchStockPriceTD(symbol, options);
 }
 
-export async function fetchLiveData() {
+export async function fetchLiveData({ force = false } = {}) {
   const [msftRes, nvdaRes, forexRes] = await Promise.allSettled([
-    fetchYFPrice("MSFT"),
-    fetchYFPrice("NVDA"),
+    fetchMarketPrice("MSFT", { force }),
+    fetchMarketPrice("NVDA", { force }),
     fetch(FOREX_URL, { cache: "no-store" }).then(r => r.ok ? r.json() : null),
   ]);
 
