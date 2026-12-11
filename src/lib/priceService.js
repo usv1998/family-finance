@@ -37,6 +37,36 @@ function previousCachedMfValue(cache, code, day) {
     .at(-1) || null;
 }
 
+function parseMfDate(value) {
+  const match = String(value || "").match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  return match ? new Date(`${match[3]}-${match[2]}-${match[1]}T00:00:00`).getTime() : 0;
+}
+
+// Pick the newest valid NAV. If today's NAV is not published yet, this is the
+// latest completed NAV (usually the previous business day).
+function validMfEntries(data) {
+  return (Array.isArray(data) ? data : [])
+    .filter(row => parseMfDate(row?.date) > 0 && Number.isFinite(parseFloat(row?.nav)))
+    .sort((a, b) => parseMfDate(b.date) - parseMfDate(a.date));
+}
+
+async function fetchMfRecentEntries(schemeCode, days = 14) {
+  const end = new Date();
+  const start = new Date(end);
+  start.setDate(start.getDate() - days);
+  const query = new URLSearchParams({
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  });
+  try {
+    const res = await fetch(`${MF_BASE}/${schemeCode}?${query}`, { cache: "no-store" });
+    if (!res.ok) return [];
+    return validMfEntries((await res.json())?.data);
+  } catch {
+    return [];
+  }
+}
+
 // Fetch a stock price. US stocks return USD; Indian Twelve Data exchange symbols return INR.
 export async function fetchStockPrice(symbol, options) {
   try {
@@ -114,11 +144,7 @@ export async function fetchMFNavWithChange(schemeCode) {
     if (cache[day]?.[code]) return cache[day][code];
 
     const res  = await fetch(`${MF_BASE}/${schemeCode}`, { cache: "no-store" });
-    if (!res.ok) {
-      const stale = previousCachedMfValue(cache, code, day);
-      return stale ? { ...stale, stale: true } : null;
-    }
-    const json = await res.json();
+    const json = res.ok ? await res.json() : null;
     let data = Array.isArray(json?.data) ? json.data : [];
     // Some valid schemes intermittently return an empty full-history payload.
     // The latest endpoint is enough for current valuation and uses a smaller response.
@@ -129,16 +155,18 @@ export async function fetchMFNavWithChange(schemeCode) {
         data = Array.isArray(latestJson?.data) ? latestJson.data : [];
       }
     }
-    if (!data.length) {
+    let entries = validMfEntries(data);
+    if (!entries.length) entries = await fetchMfRecentEntries(schemeCode);
+    if (!entries.length) {
       const stale = previousCachedMfValue(cache, code, day);
       return stale ? { ...stale, stale: true } : null;
     }
-    const todayNav  = parseFloat(data[0]?.nav) || null;
-    const prevNav   = data.length > 1 ? parseFloat(data[1]?.nav) || null : null;
+    const todayNav  = parseFloat(entries[0].nav) || null;
+    const prevNav   = entries.length > 1 ? parseFloat(entries[1].nav) || null : null;
     const changePct = todayNav != null && prevNav != null && prevNav > 0
       ? (todayNav - prevNav) / prevNav * 100
       : null;
-    const result = { price: todayNav, changePct };
+    const result = { price: todayNav, changePct, navDate: entries[0].date };
     cache[day] = { ...(cache[day] || {}), [code]: result };
     writeMfDayCache(cache);
     return result;
@@ -234,15 +262,16 @@ export async function fetchMFNav(schemeCode) {
     if (cache[day]?.[code]) return cache[day][code].price;
 
     const res  = await fetch(`${MF_BASE}/${schemeCode}`, { cache: "no-store" });
-    if (!res.ok) return previousCachedMfValue(cache, code, day)?.price ?? null;
-    const json = await res.json();
-    if (Array.isArray(json?.data) && json.data.length > 0) {
-      const price = parseFloat(json.data[0]?.nav) || null;
-      const previous = json.data.length > 1 ? parseFloat(json.data[1]?.nav) || null : null;
+    const json = res.ok ? await res.json() : null;
+    let entries = validMfEntries(json?.data);
+    if (!entries.length) entries = await fetchMfRecentEntries(schemeCode);
+    if (entries.length > 0) {
+      const price = parseFloat(entries[0].nav) || null;
+      const previous = entries.length > 1 ? parseFloat(entries[1].nav) || null : null;
       const changePct = price != null && previous != null && previous > 0
         ? ((price - previous) / previous) * 100 : null;
       if (price != null) {
-        cache[day] = { ...(cache[day] || {}), [code]: { price, changePct } };
+        cache[day] = { ...(cache[day] || {}), [code]: { price, changePct, navDate: entries[0].date } };
         writeMfDayCache(cache);
       }
       return price;
@@ -250,9 +279,10 @@ export async function fetchMFNav(schemeCode) {
     const latestRes = await fetch(`${MF_BASE}/${schemeCode}/latest`, { cache: "no-store" });
     let latestJson = null;
     if (latestRes.ok) latestJson = await latestRes.json();
-    const price = parseFloat(latestJson?.data?.[0]?.nav) || null;
+    const latestEntry = validMfEntries(latestJson?.data)[0] || (await fetchMfRecentEntries(schemeCode))[0];
+    const price = latestEntry ? parseFloat(latestEntry.nav) || null : null;
     if (price != null) {
-      cache[day] = { ...(cache[day] || {}), [code]: { price, changePct: null } };
+      cache[day] = { ...(cache[day] || {}), [code]: { price, changePct: null, navDate: latestEntry.date } };
       writeMfDayCache(cache);
     }
     if (price != null) return price;
