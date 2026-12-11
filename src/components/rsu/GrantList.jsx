@@ -2,10 +2,17 @@ import { useState, useMemo } from "react";
 import { T } from "../../lib/theme";
 import { fmtINR, fmtUSD } from "../../lib/formatters";
 import { generateVestSchedule, isConfirmed, getConfirmedEvent } from "../../lib/grantUtils";
+import { STOCKS } from "../../lib/constants";
+
+const editInput = {
+  display:"block", width:"100%", boxSizing:"border-box", marginTop:"4px", padding:"6px 8px",
+  background:T.bg, border:`1px solid ${T.border}`, borderRadius:"6px", color:T.text, fontSize:"11px", outline:"none",
+};
 
 export default function GrantList({ grants, rsuData, liveData, onDelete, onUpdate }) {
   const [expanded, setExpanded] = useState({});
   const [sortBy, setSortBy] = useState("grant_date");
+  const [editing, setEditing] = useState(null);
   const toggle = (id) => setExpanded(e => ({ ...e, [id]: !e[id] }));
 
   const schedules = useMemo(
@@ -81,6 +88,10 @@ export default function GrantList({ grants, rsuData, liveData, onDelete, onUpdat
                 )}
               </div>
               <div style={{ display:"flex", gap:"8px", alignItems:"center" }}>
+                <button onClick={()=>setEditing(editing === grant.id ? null : grant.id)}
+                  style={{ padding:"5px 12px", background:"transparent", border:`1px solid ${T.border}`, borderRadius:"7px", color:T.textDim, fontSize:"12px", fontWeight:600, cursor:"pointer" }}>
+                  {editing === grant.id ? "Done" : "Edit"}
+                </button>
                 <button onClick={()=>toggle(grant.id)}
                   style={{ padding:"5px 12px", background:"transparent", border:`1px solid ${T.border}`, borderRadius:"7px", color:T.textDim, fontSize:"12px", fontWeight:600, cursor:"pointer" }}>
                   {expanded[grant.id] ? "▲ Hide" : "▼ Schedule"}
@@ -89,6 +100,24 @@ export default function GrantList({ grants, rsuData, liveData, onDelete, onUpdat
                   style={{ background:"none", border:"none", color:T.red, cursor:"pointer", fontSize:"16px", opacity:0.5 }}>✕</button>
               </div>
             </div>
+
+            {editing === grant.id && (
+              <div style={{ padding:"12px 20px", borderTop:`1px solid ${T.border}`, background:T.card, display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))", gap:"10px" }}>
+                {[
+                  ["Person", <select value={grant.person} onChange={e=>onUpdate?.(grant.id,{person:e.target.value})} style={editInput}><option value="Selva">Selva</option><option value="Akshaya">Akshaya</option></select>],
+                  ["Stock", <select value={grant.stock} onChange={e=>onUpdate?.(grant.id,{stock:e.target.value})} style={editInput}>{STOCKS.map(s=><option key={s} value={s}>{s}</option>)}</select>],
+                  ["Grant ID", <input value={grant.grant_id||""} onChange={e=>onUpdate?.(grant.id,{grant_id:e.target.value})} style={editInput}/>],
+                  ["Grant date", <input type="date" value={grant.grant_date||""} onChange={e=>onUpdate?.(grant.id,{grant_date:e.target.value})} style={editInput}/>],
+                  ["Total units", <input type="number" value={grant.total_units??""} onChange={e=>onUpdate?.(grant.id,{total_units:Number(e.target.value)||0})} style={editInput}/>],
+                  ["Tax %", <input type="number" value={grant.tax_pct??35} onChange={e=>onUpdate?.(grant.id,{tax_pct:Number(e.target.value)||0})} style={editInput}/>],
+                  ["First vest date", <input type="date" value={grant.first_vest_date||""} onChange={e=>onUpdate?.(grant.id,{first_vest_date:e.target.value})} style={editInput}/>],
+                  ["Vesting years", <input type="number" min="1" value={grant.vesting_years??1} onChange={e=>onUpdate?.(grant.id,{vesting_years:Number(e.target.value)||1})} style={editInput}/>],
+                ].map(([label, control])=><label key={label} style={{ fontSize:"10px", color:T.textMuted, fontWeight:700 }}>{label}{control}</label>)}
+                <label style={{ gridColumn:"1 / -1", fontSize:"10px", color:T.textMuted, fontWeight:700 }}>Notes
+                  <textarea value={grant.notes||""} onChange={e=>onUpdate?.(grant.id,{notes:e.target.value})} style={{ ...editInput, minHeight:"44px", resize:"vertical" }}/>
+                </label>
+              </div>
+            )}
 
             {/* Expanded schedule */}
             {expanded[grant.id] && (
@@ -129,7 +158,14 @@ export default function GrantList({ grants, rsuData, liveData, onDelete, onUpdat
                               style={{ padding:"5px 7px", background:T.bg, border:`1px solid ${T.border}`, borderRadius:"6px", color:T.text, fontSize:"11px" }}/>
                           </td>
                           <td style={{ padding:"9px 14px", textAlign:"right", fontFamily:"'JetBrains Mono',monospace", color:T.textDim }}>
-                            {v.units}
+                            {editing === grant.id ? <input type="number" value={v.units} onChange={e=>{
+                              if (grant.vesting_type === "custom") {
+                                const next = (grant.vesting_schedule||[]).map((row, idx) => idx === i ? { ...row, units:Number(e.target.value)||0 } : row);
+                                onUpdate?.(grant.id, { vesting_schedule:next });
+                              } else {
+                                onUpdate?.(grant.id, { vest_unit_overrides:{ ...(grant.vest_unit_overrides||{}), [i]:Number(e.target.value)||0 } });
+                              }
+                            }} style={{ ...editInput, width:"75px", textAlign:"right" }}/> : v.units}
                           </td>
                           <td style={{ padding:"9px 14px", textAlign:"center" }}>
                             {confirmed

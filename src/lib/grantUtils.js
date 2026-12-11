@@ -24,7 +24,7 @@ export function generateVestSchedule(grant) {
     d.setMonth(origin.getMonth() + i * 3);
     schedule.push({
       vest_date: grant.vest_date_overrides?.[i] || d.toISOString().slice(0, 10),
-      units:     base + (i === 0 ? extra : 0),
+      units:     Number(grant.vest_unit_overrides?.[i] ?? (base + (i === 0 ? extra : 0))),
     });
   }
   return schedule;
