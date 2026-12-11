@@ -9,8 +9,11 @@ import GrantForm from "./GrantForm";
 import GrantList from "./GrantList";
 import RsuProjection from "./RsuProjection";
 
-export default function RsuTab({ rsuData, rsuGrants, fy, liveData, onAdd, onDelete, onAddGrant, onDeleteGrant, personFilter }) {
-  const [view,            setView]            = useState("events");
+export default function RsuTab({ rsuData, rsuGrants, fy, liveData, onAdd, onDelete, onAddGrant, onDeleteGrant, onUpdateGrant, personFilter }) {
+  const [view,            setView]            = useState(() => {
+    try { return sessionStorage.getItem("dk-rsu-view") || "events"; } catch { return "events"; }
+  });
+  const changeView = (next) => { setView(next); try { sessionStorage.setItem("dk-rsu-view", next); } catch {} };
   const [rsuFilterPerson, setRsuFilterPerson] = useState(personFilter && personFilter !== "all" ? personFilter : "all");
   const [rsuFilterStock,  setRsuFilterStock]  = useState("all");
 
@@ -62,8 +65,8 @@ export default function RsuTab({ rsuData, rsuGrants, fy, liveData, onAdd, onDele
       {/* View toggle */}
       <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", flexWrap:"wrap", gap:"12px", marginBottom:"20px" }}>
         <div style={{ display:"flex", gap:"4px", padding:"4px", background:T.card, borderRadius:"10px" }}>
-          <button onClick={()=>setView("events")}     style={btnStyle(view==="events")}>Vest Events</button>
-          <button onClick={()=>setView("grants")}     style={btnStyle(view==="grants")}>
+          <button onClick={()=>changeView("events")}     style={btnStyle(view==="events")}>Vest Events</button>
+          <button onClick={()=>changeView("grants")}     style={btnStyle(view==="grants")}>
             Grant Schedule
             {(rsuGrants||[]).length > 0 && (
               <span style={{ marginLeft:"6px", background:T.purple+"33", color:T.purple, borderRadius:"10px", padding:"1px 7px", fontSize:"11px", fontWeight:700 }}>
@@ -71,7 +74,7 @@ export default function RsuTab({ rsuData, rsuGrants, fy, liveData, onAdd, onDele
               </span>
             )}
           </button>
-          <button onClick={()=>setView("projection")} style={btnStyle(view==="projection")}>📈 Projection</button>
+          <button onClick={()=>changeView("projection")} style={btnStyle(view==="projection")}>📈 Projection</button>
         </div>
 
         {/* Upcoming vests banner */}
@@ -115,7 +118,7 @@ export default function RsuTab({ rsuData, rsuGrants, fy, liveData, onAdd, onDele
       {/* ── Vest Events view ── */}
       {view === "events" && (
         <div>
-          <RsuForm onAdd={onAdd} liveData={liveData}/>
+          <RsuForm onAdd={onAdd} liveData={liveData} rsuGrants={rsuGrants||[]}/>
           <div style={{ display:"flex", gap:"8px", marginBottom:"16px", flexWrap:"wrap", alignItems:"center", justifyContent:"space-between" }}>
           <div style={{ display:"flex", gap:"8px", flexWrap:"wrap", alignItems:"center" }}>
             <span style={{ fontSize:"11px", color:T.textMuted, fontWeight:600 }}>FILTER:</span>
@@ -141,7 +144,7 @@ export default function RsuTab({ rsuData, rsuGrants, fy, liveData, onAdd, onDele
       {view === "grants" && (
         <div>
           <GrantForm onAdd={onAddGrant}/>
-          <GrantList grants={rsuGrants||[]} rsuData={rsuData} liveData={liveData} onDelete={onDeleteGrant}/>
+          <GrantList grants={rsuGrants||[]} rsuData={rsuData} liveData={liveData} onDelete={onDeleteGrant} onUpdate={onUpdateGrant}/>
         </div>
       )}
 

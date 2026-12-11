@@ -4,13 +4,14 @@ const PRICE_CACHE_KEY = "dk:twelve-data:prices:v1";
 const PREV_CLOSE_CACHE_KEY = "dk:twelve-data:prev-close:v1";
 const PRICE_TTL_MS = 5 * 60 * 1000;
 
-function normalizeSymbol(symbol) {
+function normalizeSymbol(symbol, exchange) {
   if (!symbol) return null;
   const value = String(symbol).trim().toUpperCase();
   // Accept legacy stored values while all new values use Twelve Data notation.
   if (value === "USDINR=X") return "USD/INR";
   if (/\.NS$/.test(value)) return `${value.slice(0, -3)}:NSE`;
   if (/\.BO$/.test(value)) return `${value.slice(0, -3)}:BSE`;
+  if (exchange && !value.includes(":")) return `${value}:${exchange}`;
   return value;
 }
 

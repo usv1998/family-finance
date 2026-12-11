@@ -204,7 +204,7 @@ const inpS = {
   width:"100%", boxSizing:"border-box", fontFamily:"inherit",
 };
 
-function AddLotInline({ type, symbol, schemeCode, name, person, onAdd, onClose }) {
+function AddLotInline({ type, symbol, schemeCode, name, person, inheritFrom, onAdd, onClose }) {
   const [qty,      setQty]      = useState(""); // shares (stocks) or units (MF)
   const [date,     setDate]     = useState("");
   const [price,    setPrice]    = useState(""); // USD for us_stock, ₹/unit for in_stock, NAV for mf
@@ -245,6 +245,8 @@ function AddLotInline({ type, symbol, schemeCode, name, person, onAdd, onClose }
       id: genId(), type, person,
       addedAt: new Date().toISOString(),
       costBasisINR: Number(costINR) || 0,
+      ...(inheritFrom?.goalTag != null ? { goalTag: inheritFrom.goalTag } : {}),
+      ...(inheritFrom?.categoryOverride ? { categoryOverride: inheritFrom.categoryOverride } : {}),
     };
 
     if (date) h.acquisitionDate = date;
@@ -700,6 +702,7 @@ function StockModal({ modal, priceMap, usdinr, onDelete, onUpdateBalance, onDele
               type={ref.type} symbol={ref.symbol}
               schemeCode={ref.schemeCode} name={ref.name}
               person={ref.person}
+              inheritFrom={ref}
               onAdd={onAdd}
               onClose={() => setShowAddLot(false)}/>
           )}
@@ -844,7 +847,7 @@ function HoldingsView({ grouped, priceMap, usdinr, sortBy = "value", changeMap =
                       const h = lots[0];
                       if (!h) return null;
                       if (h.type === "us_stock") return h.symbol;
-                      if (h.type === "in_stock") return normalizeSymbol(h.symbol);
+                      if (h.type === "in_stock") return normalizeSymbol(h.symbol, "NSE");
                       if (h.type === "mf")       return h.schemeCode;
                       return null;
                     };
@@ -1038,9 +1041,13 @@ export default function PortfolioTab({
   onAddHolding, onDeleteHolding, onUpdateHolding, onUpdateHoldingsBatch, onUpsertHoldings,
   onMergeStockLots, onMergeMFLots,
   onAddRsuGrant, onDeleteRsuGrant, onAddRsuEvent, onDeleteRsuEvent,
+  onUpdateRsuGrant,
   onUpdateDerivedGoalTag,
 }) {
-  const [view,          setView]          = useState("overview");
+  const [view,          setView]          = useState(() => {
+    try { return sessionStorage.getItem("dk-portfolio-view") || "overview"; } catch { return "overview"; }
+  });
+  const changeView = (next) => { setView(next); try { sessionStorage.setItem("dk-portfolio-view", next); } catch {} };
   // Use prop if provided (persisted across tabs), else fall back to local state
   const [personFilterLocal, setPersonFilterLocal] = useState("all");
   const personFilter    = personFilterProp ?? personFilterLocal;
@@ -1145,7 +1152,7 @@ export default function PortfolioTab({
 
     for (const h of filteredEnriched) {
       const sym = h.type === "us_stock" ? h.symbol
-                : h.type === "in_stock" ? normalizeSymbol(h.symbol)
+                : h.type === "in_stock" ? normalizeSymbol(h.symbol, "NSE")
                 : h.type === "mf"       ? h.schemeCode
                 : null;
       const pct = sym ? changeMap[sym] : null;
@@ -1185,7 +1192,7 @@ export default function PortfolioTab({
   const staleMins = fetchedAt ? Math.round((Date.now() - fetchedAt) / 60000) : null;
 
   const NavBtn = ({ id, label }) => (
-    <button onClick={() => setView(id)} style={{
+    <button onClick={() => changeView(id)} style={{
       padding:"8px 18px", borderRadius:"8px", border:"none", cursor:"pointer",
       fontSize:"13px", fontWeight:600,
       background: view===id ? T.cta : "transparent",
@@ -1402,6 +1409,7 @@ export default function PortfolioTab({
           onDelete={onDeleteRsuEvent}
           onAddGrant={onAddRsuGrant}
           onDeleteGrant={onDeleteRsuGrant}
+          onUpdateGrant={onUpdateRsuGrant}
           personFilter={personFilter}/>
       )}
 

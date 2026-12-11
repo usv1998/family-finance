@@ -394,6 +394,12 @@ export default function FamilyFinanceTracker() {
     persist(incomeData, rsuData, investmentsData, expensesData, portfolioData, next, holdingsData, txData, retirementData);
   };
 
+  const updateRsuGrant = (id, changes) => {
+    const next = rsuGrants.map(g => g.id === id ? { ...g, ...changes } : g);
+    setRsuGrants(next);
+    persist(incomeData, rsuData, investmentsData, expensesData, portfolioData, next, holdingsData, txData, retirementData);
+  };
+
   const updateInvestments = (fyKey, data) => {
     const next={...investmentsData,[fyKey]:data};
     setInvestmentsData(next);
@@ -413,7 +419,15 @@ export default function FamilyFinanceTracker() {
   };
 
   const addHolding = (h) => {
-    const next = [...holdingsData, h];
+    const samePortfolio = holdingsData.find(existing =>
+      existing.person === h.person && existing.type === h.type &&
+      (h.type === "mf" ? existing.schemeCode === h.schemeCode : existing.symbol === h.symbol)
+    );
+    const next = [...holdingsData, {
+      ...h,
+      ...(samePortfolio && h.goalTag == null ? { goalTag: samePortfolio.goalTag } : {}),
+      ...(samePortfolio && h.categoryOverride == null ? { categoryOverride: samePortfolio.categoryOverride } : {}),
+    }];
     setHoldingsData(next);
     persist(incomeData, rsuData, investmentsData, expensesData, portfolioData, rsuGrants, next, txData, retirementData);
   };
@@ -483,6 +497,8 @@ export default function FamilyFinanceTracker() {
             name: stock.symbol, symbol: stock.symbol,
             quantity: lot.qty, costBasisINR: lot.costBasisINR,
             acquisitionDate: lot.date,
+            ...(existing[0]?.goalTag != null ? { goalTag: existing[0].goalTag } : {}),
+            ...(existing[0]?.categoryOverride ? { categoryOverride: existing[0].categoryOverride } : {}),
           });
         }
       }
@@ -520,6 +536,8 @@ export default function FamilyFinanceTracker() {
             isin: fund.isin,
             units: lot.qty, costBasisINR: lot.costBasisINR,
             acquisitionDate: lot.date,
+            ...(existing[0]?.goalTag != null ? { goalTag: existing[0].goalTag } : {}),
+            ...(existing[0]?.categoryOverride ? { categoryOverride: existing[0].categoryOverride } : {}),
           });
         }
       }
@@ -1017,6 +1035,7 @@ export default function FamilyFinanceTracker() {
             onDeleteRsuEvent={deleteRsuEvent}
             onAddRsuGrant={addRsuGrant}
             onDeleteRsuGrant={deleteRsuGrant}
+            onUpdateRsuGrant={updateRsuGrant}
             onUpdateDerivedGoalTag={updateDerivedGoalTag}
           />
         )}

@@ -16,7 +16,10 @@ const BASE_QUARTERS = [
   { id: "Q2-FY26", label: "Jul 2025", qYM: "2025-07", date: "2025-07-01", age: 27 },
   { id: "Q3-FY26", label: "Oct 2025", qYM: "2025-10", date: "2025-10-01", age: 27 },
   { id: "Q4-FY26", label: "Jan 2026", qYM: "2026-01", date: "2026-01-01", age: 27 },
-  { id: "Q1-FY27", label: "Apr 2026", qYM: "2026-04", date: "2026-04-01", age: 28, isCurrent: true },
+  { id: "Q1-FY27", label: "Apr 2026", qYM: "2026-04", date: "2026-04-01", age: 28 },
+  { id: "Q2-FY27", label: "Jun 2026", qYM: "2026-06", date: "2026-06-30", age: 28 },
+  { id: "Q3-FY27", label: "Sep 2026", qYM: "2026-09", date: "2026-09-30", age: 28 },
+  { id: "Q4-FY27", label: "Dec 2026", qYM: "2026-12", date: "2026-12-31", age: 28, isCurrent: true },
 ];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -83,11 +86,11 @@ function computeHistoricalCorpus(qDate, qYM, allHoldings, priceHistories) {
     }
   }
 
-  // EPF + PPF: linear interpolation from 0 → current balance across Apr 2024–Apr 2026.
+  // EPF + PPF: linear interpolation from 0 → current balance across Apr 2024–today.
   // Assumption: equal monthly contributions each month to reach today's corpus.
   const APR_2024_MS = new Date("2024-04-01").getTime();
-  const APR_2026_MS = new Date("2026-04-01").getTime();
-  const fraction    = Math.max(0, Math.min((qTs - APR_2024_MS) / (APR_2026_MS - APR_2024_MS), 1));
+  const CURRENT_MS  = Math.max(new Date("2026-04-01").getTime(), Date.now());
+  const fraction    = Math.max(0, Math.min((qTs - APR_2024_MS) / (CURRENT_MS - APR_2024_MS), 1));
 
   // Prefer derived EPF (already aggregates both persons from income data).
   // Only fall back to manually-stored EPF holdings if no derived ones exist.
@@ -105,6 +108,28 @@ function computeHistoricalCorpus(qDate, qYM, allHoldings, priceHistories) {
   // Round everything
   ASSET_CATS.forEach(c => { corpus[c.key] = Math.round(corpus[c.key]); });
   return corpus;
+}
+
+async function fetchQuarterCorpus(q, allHoldings) {
+  const qTs = new Date(q.date).getTime();
+  const relevant = allHoldings.filter(h => {
+    const acq = new Date(h.acquisitionDate || h.startDate || "2000-01-01").getTime();
+    return acq <= qTs && !(h.derived && h.source === "epf");
+  });
+  const stockSymbols = [...new Set(relevant.filter(h => h.type === "us_stock" || h.type === "in_stock").map(h => {
+    if (h.type === "in_stock" && h.symbol && !/\.(NS|BO)$/i.test(h.symbol)) return h.symbol + ".NS";
+    return h.symbol;
+  }).filter(Boolean))];
+  const mfCodes = [...new Set(relevant.filter(h => h.type === "mf").map(h => h.schemeCode).filter(Boolean))];
+  const requests = [
+    ...stockSymbols.map(s => getMonthlyHistory(s, "stock").then(h => [s, h])),
+    ...mfCodes.map(c => getMonthlyHistory(c, "mf").then(h => [c, h])),
+    getMonthlyHistory("USDINR=X", "stock").then(h => ["USDINR=X", h]),
+  ];
+  const results = await Promise.allSettled(requests);
+  const histories = {};
+  results.forEach(r => { if (r.status === "fulfilled") histories[r.value[0]] = r.value[1]; });
+  return computeHistoricalCorpus(q.date, q.qYM, allHoldings, histories);
 }
 
 // ── SVG Stacked Bar Chart ─────────────────────────────────────────────────────
@@ -186,32 +211,7 @@ function QuarterCard({ q, snapshot, onSave, isCurrent, allHoldings, incomeData, 
     setFetching(true);
     setFetchErr(null);
     try {
-      // Collect all symbols / scheme codes from holdings that existed by this quarter
-      const qTs = new Date(q.date).getTime();
-      const relevant = allHoldings.filter(h => {
-        const acq = new Date(h.acquisitionDate || h.startDate || "2000-01-01").getTime();
-        return acq <= qTs && !(h.derived && h.source === "epf");
-      });
-
-      const stockSymbols = [...new Set(relevant.filter(h => h.type === "us_stock" || h.type === "in_stock").map(h => {
-        if (h.type === "in_stock" && h.symbol && !/\.(NS|BO)$/i.test(h.symbol)) return h.symbol + ".NS";
-        return h.symbol;
-      }).filter(Boolean))];
-      const mfCodes = [...new Set(relevant.filter(h => h.type === "mf").map(h => h.schemeCode).filter(Boolean))];
-
-      // Fetch all histories in parallel including USDINR
-      const histFetches = [
-        ...stockSymbols.map(s => getMonthlyHistory(s, "stock").then(h => [s, h])),
-        ...mfCodes.map(c =>     getMonthlyHistory(c, "mf").then(h    => [c, h])),
-        getMonthlyHistory("USDINR=X", "stock").then(h => ["USDINR=X", h]),
-      ];
-      const results = await Promise.allSettled(histFetches);
-      const priceHistories = {};
-      for (const r of results) {
-        if (r.status === "fulfilled") priceHistories[r.value[0]] = r.value[1];
-      }
-
-      const corpus = computeHistoricalCorpus(q.date, q.qYM, allHoldings, priceHistories);
+      const corpus = await fetchQuarterCorpus(q, allHoldings);
       setForm(prev => ({
         ...prev,
         ...Object.fromEntries(ASSET_CATS.map(c => [c.key, corpus[c.key] > 0 ? String(corpus[c.key]) : prev[c.key]])),
@@ -414,10 +414,28 @@ export default function CorpusTracker({
   }, [allHoldings, liveData]);
 
   const liveTotal = totalAssets(liveCorpus);
+  const [backfilling, setBackfilling] = useState(false);
 
   const handleSave = (quarterId, data) => {
     const next = { ...snapshots, [quarterId]: { ...data, id: quarterId } };
     onUpdate({ ...retirementData, snapshots: next });
+  };
+
+  const backfillMissingQuarters = async () => {
+    const due = BASE_QUARTERS.filter(q => !q.isCurrent && new Date(q.date) <= new Date() && !snapshots[q.id]);
+    if (!due.length) return;
+    setBackfilling(true);
+    try {
+      const entries = await Promise.all(due.map(async q => [q.id, {
+        id: q.id,
+        assets: await fetchQuarterCorpus(q, allHoldings),
+        note: `Auto-filled from holdings as of ${q.label}`,
+        screenshot: null,
+      }]));
+      onUpdate({ ...retirementData, snapshots: { ...snapshots, ...Object.fromEntries(entries) } });
+    } finally {
+      setBackfilling(false);
+    }
   };
 
   // Build chart data — current quarter auto-uses liveCorpus if not manually saved
@@ -481,9 +499,9 @@ export default function CorpusTracker({
 
       {/* Chart */}
       <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: "12px", padding: "20px", marginBottom: "24px" }}>
-        <div style={{ fontSize: "13px", fontWeight: 700, marginBottom: "4px", color: T.text }}>Corpus Growth — Apr 2024 to Apr 2026</div>
+        <div style={{ fontSize: "13px", fontWeight: 700, marginBottom: "4px", color: T.text }}>Corpus Growth — Apr 2024 to Dec 2026</div>
         <div style={{ fontSize: "11px", color: T.textMuted, marginBottom: "12px" }}>
-          Click "Add Data" → "Auto-fill from historical prices" to compute past quarter values automatically
+          Completed quarters can be auto-filled from historical prices; future quarters remain editable for manual entry
         </div>
         <CorpusChart snapshots={chartSnapshots} />
       </div>
@@ -492,8 +510,12 @@ export default function CorpusTracker({
       <div style={{ fontSize: "13px", fontWeight: 700, color: T.text, marginBottom: "12px" }}>
         Quarterly Snapshots
         <span style={{ fontSize: "11px", fontWeight: 400, color: T.textMuted, marginLeft: "8px" }}>
-          Apr 2026 auto-derived from live holdings · Past quarters: use "Auto-fill" or enter manually
+          Dec 2026 auto-derived from live holdings · Past quarters: use "Auto-fill" or enter manually
         </span>
+        <button onClick={backfillMissingQuarters} disabled={backfilling}
+          style={{ marginLeft:"12px", padding:"6px 12px", background:T.accentBg, border:`1px solid ${T.accent}66`, borderRadius:"7px", color:T.accent, fontSize:"11px", fontWeight:700, cursor:backfilling?"wait":"pointer" }}>
+          {backfilling ? "Backfilling…" : "Auto-fill missing completed quarters"}
+        </button>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(280px,1fr))", gap: "12px" }}>
         {BASE_QUARTERS.map(q => {

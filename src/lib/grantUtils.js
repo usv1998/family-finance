@@ -23,7 +23,7 @@ export function generateVestSchedule(grant) {
     const d = new Date(origin);
     d.setMonth(origin.getMonth() + i * 3);
     schedule.push({
-      vest_date: d.toISOString().slice(0, 10),
+      vest_date: grant.vest_date_overrides?.[i] || d.toISOString().slice(0, 10),
       units:     base + (i === 0 ? extra : 0),
     });
   }

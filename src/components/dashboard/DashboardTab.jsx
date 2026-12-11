@@ -521,7 +521,7 @@ export default function DashboardTab({
       nw += val;
 
       const sym = h.type === "us_stock" ? h.symbol
-                : h.type === "in_stock" ? normalizeSymbol(h.symbol)
+                : h.type === "in_stock" ? normalizeSymbol(h.symbol, "NSE")
                 : h.type === "mf"       ? h.schemeCode
                 : null;
       const pct = sym ? changeMap[sym] : null;

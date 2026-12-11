@@ -29,6 +29,14 @@ function writeMfDayCache(cache) {
   try { localStorage.setItem(MF_DAY_CACHE_KEY, JSON.stringify(cache)); } catch {}
 }
 
+function previousCachedMfValue(cache, code, day) {
+  return Object.keys(cache)
+    .filter(key => key < day && cache[key]?.[code]?.price != null)
+    .sort()
+    .map(key => cache[key][code])
+    .at(-1) || null;
+}
+
 // Fetch a stock price. US stocks return USD; Indian Twelve Data exchange symbols return INR.
 export async function fetchStockPrice(symbol, options) {
   try {
@@ -52,7 +60,7 @@ export async function fetchStockPriceWithChange(symbol, options) {
 // onProgress(fetched, total, label) called as each price resolves.
 // Returns { priceMap, changeMap } where changeMap: { symbol: changePct% }
 function stockKey(holding) {
-  return normalizeSymbol(holding.symbol);
+  return normalizeSymbol(holding.symbol, holding.type === "in_stock" ? "NSE" : undefined);
 }
 
 export async function fetchAllPricesWithChange(holdings, onProgress, { force = false } = {}) {
@@ -106,18 +114,25 @@ export async function fetchMFNavWithChange(schemeCode) {
     if (cache[day]?.[code]) return cache[day][code];
 
     const res  = await fetch(`${MF_BASE}/${schemeCode}`, { cache: "no-store" });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const stale = previousCachedMfValue(cache, code, day);
+      return stale ? { ...stale, stale: true } : null;
+    }
     const json = await res.json();
     let data = Array.isArray(json?.data) ? json.data : [];
     // Some valid schemes intermittently return an empty full-history payload.
     // The latest endpoint is enough for current valuation and uses a smaller response.
     if (data.length === 0) {
       const latestRes = await fetch(`${MF_BASE}/${schemeCode}/latest`, { cache: "no-store" });
-      if (!latestRes.ok) return null;
-      const latestJson = await latestRes.json();
-      data = Array.isArray(latestJson?.data) ? latestJson.data : [];
+      if (latestRes.ok) {
+        const latestJson = await latestRes.json();
+        data = Array.isArray(latestJson?.data) ? latestJson.data : [];
+      }
     }
-    if (!data.length) return null;
+    if (!data.length) {
+      const stale = previousCachedMfValue(cache, code, day);
+      return stale ? { ...stale, stale: true } : null;
+    }
     const todayNav  = parseFloat(data[0]?.nav) || null;
     const prevNav   = data.length > 1 ? parseFloat(data[1]?.nav) || null : null;
     const changePct = todayNav != null && prevNav != null && prevNav > 0
@@ -127,7 +142,11 @@ export async function fetchMFNavWithChange(schemeCode) {
     cache[day] = { ...(cache[day] || {}), [code]: result };
     writeMfDayCache(cache);
     return result;
-  } catch { return null; }
+  } catch {
+    const cache = readMfDayCache();
+    const stale = previousCachedMfValue(cache, String(schemeCode), localDayKey());
+    return stale ? { ...stale, stale: true } : null;
+  }
 }
 
 // ── Historical price fetching (for FY gain calculation) ──────────────────────
@@ -215,7 +234,7 @@ export async function fetchMFNav(schemeCode) {
     if (cache[day]?.[code]) return cache[day][code].price;
 
     const res  = await fetch(`${MF_BASE}/${schemeCode}`, { cache: "no-store" });
-    if (!res.ok) return null;
+    if (!res.ok) return previousCachedMfValue(cache, code, day)?.price ?? null;
     const json = await res.json();
     if (Array.isArray(json?.data) && json.data.length > 0) {
       const price = parseFloat(json.data[0]?.nav) || null;
@@ -229,15 +248,19 @@ export async function fetchMFNav(schemeCode) {
       return price;
     }
     const latestRes = await fetch(`${MF_BASE}/${schemeCode}/latest`, { cache: "no-store" });
-    if (!latestRes.ok) return null;
-    const latestJson = await latestRes.json();
+    let latestJson = null;
+    if (latestRes.ok) latestJson = await latestRes.json();
     const price = parseFloat(latestJson?.data?.[0]?.nav) || null;
     if (price != null) {
       cache[day] = { ...(cache[day] || {}), [code]: { price, changePct: null } };
       writeMfDayCache(cache);
     }
-    return price;
-  } catch { return null; }
+    if (price != null) return price;
+    return previousCachedMfValue(cache, code, day)?.price ?? null;
+  } catch {
+    const cache = readMfDayCache();
+    return previousCachedMfValue(cache, String(schemeCode), localDayKey())?.price ?? null;
+  }
 }
 
 // Search mutual funds by name. Returns [{schemeCode, schemeName, fundHouse}]
@@ -265,7 +288,7 @@ export function getCurrentValueINR(holding, priceMap, usdinr = 85) {
       return p != null ? holding.quantity * p * usdinr : null;
     }
     case "in_stock": {
-      const key = normalizeSymbol(holding.symbol);
+      const key = normalizeSymbol(holding.symbol, "NSE");
       const p = priceMap?.[key] ?? priceMap?.[holding.symbol];
       return p != null ? holding.quantity * p : null;
     }

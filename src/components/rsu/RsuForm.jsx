@@ -1,15 +1,30 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { T } from "../../lib/theme";
 import { fmtINR, fmtUSD, genId } from "../../lib/formatters";
 import { PERSONS, STOCKS, PERSON_STOCK, EMPLOYER } from "../../lib/constants";
 import { fetchHistoricalStockPrice, fetchHistoricalUSDINR } from "../../lib/historicalFX";
+import { generateVestSchedule } from "../../lib/grantUtils";
 
-export default function RsuForm({ onAdd, liveData }) {
+export default function RsuForm({ onAdd, liveData, rsuGrants = [] }) {
   const [form,setForm]=useState({person:"Selva",stock:"MSFT",vest_date:"",units_vested:"",stock_price_usd:"",usd_inr_rate:"",tax_withheld_units:"",grant_id:"",notes:""});
   const [fetching,setFetching]=useState(false);
+  const grantOptions = useMemo(() => {
+    if (!form.vest_date) return [];
+    const month = form.vest_date.slice(0, 7);
+    return rsuGrants.filter(g => g.person === form.person && g.stock === form.stock &&
+      generateVestSchedule(g).some(v => v.vest_date?.slice(0, 7) === month));
+  }, [rsuGrants, form.person, form.stock, form.vest_date]);
   const upd=(k,v)=>{
     const n={...form,[k]:v};
     if(k==="person") n.stock=PERSON_STOCK[v];
+    if (k === "person" || k === "stock" || k === "vest_date") {
+      const month = (k === "vest_date" ? v : form.vest_date || "").slice(0, 7);
+      const p = k === "person" ? v : form.person;
+      const s = k === "stock" ? v : (k === "person" ? PERSON_STOCK[v] : form.stock);
+      const matching = rsuGrants.filter(g => g.person === p && g.stock === s &&
+        month && generateVestSchedule(g).some(row => row.vest_date?.slice(0, 7) === month));
+      n.grant_id = matching.length === 1 ? matching[0].grant_id : "";
+    }
     setForm(n);
     // Auto-fetch historical prices when vest date is set
     const date = k==="vest_date" ? v : form.vest_date;
@@ -33,7 +48,7 @@ export default function RsuForm({ onAdd, liveData }) {
   const net=Number(form.units_vested)-(Number(form.tax_withheld_units)||0);
   const netINR=net*Number(form.stock_price_usd)*Number(form.usd_inr_rate);
   const submit=()=>{
-    if(!form.vest_date||!form.units_vested||!form.stock_price_usd||!form.usd_inr_rate) return;
+    if(!form.vest_date||!form.units_vested||!form.stock_price_usd||!form.usd_inr_rate||!form.grant_id) return;
     const d=new Date(form.vest_date), vm=d.getMonth(), vy=d.getFullYear();
     const fyY=vm>=3?vy:vy-1;
     onAdd({id:genId(),...form,fy:`FY${fyY}-${(fyY+1).toString().slice(2)}`,month_idx:vm>=3?vm-3:vm+9,
@@ -64,7 +79,10 @@ export default function RsuForm({ onAdd, liveData }) {
           <input type="number" step="0.01" value={form.usd_inr_rate} onChange={e=>upd("usd_inr_rate",e.target.value)} placeholder="e.g. 85.42" style={{...inp,fontFamily:"'JetBrains Mono',monospace",borderColor:fetching?T.accent:undefined}}/>
         </div>
         <div><label style={lbl}>Tax Withheld (Units)</label><input type="number" value={form.tax_withheld_units} onChange={e=>upd("tax_withheld_units",e.target.value)} placeholder="0" style={{...inp,fontFamily:"'JetBrains Mono',monospace"}}/></div>
-        <div><label style={lbl}>Grant ID</label><input value={form.grant_id} onChange={e=>upd("grant_id",e.target.value)} placeholder="Optional" style={inp}/></div>
+        <div><label style={lbl}>Grant ID</label><select value={form.grant_id} onChange={e=>upd("grant_id",e.target.value)} style={sel}>
+          <option value="">Select matching grant</option>
+          {grantOptions.map(g=><option key={g.id} value={g.grant_id}>{g.grant_id} · {g.grant_date}</option>)}
+        </select></div>
       </div>
       {gross>0&&(
         <div style={{ display:"flex", gap:"16px", flexWrap:"wrap", marginTop:"16px", padding:"12px 16px", background:T.bg, borderRadius:"8px" }}>
@@ -73,7 +91,7 @@ export default function RsuForm({ onAdd, liveData }) {
           ))}
         </div>
       )}
-      <button onClick={submit} style={{ marginTop:"16px", padding:"10px 28px", background:T.accent, border:"none", borderRadius:"8px", color:T.bg, fontSize:"14px", fontWeight:700, cursor:"pointer", opacity:(!form.vest_date||!form.units_vested)?0.4:1 }}>Add Vesting Event</button>
+      <button onClick={submit} style={{ marginTop:"16px", padding:"10px 28px", background:T.accent, border:"none", borderRadius:"8px", color:T.bg, fontSize:"14px", fontWeight:700, cursor:"pointer", opacity:(!form.vest_date||!form.units_vested||!form.grant_id)?0.4:1 }}>Add Vesting Event</button>
     </div>
   );
 }

@@ -3,14 +3,19 @@ import { T } from "../../lib/theme";
 import { fmtINR, fmtUSD } from "../../lib/formatters";
 import { generateVestSchedule, isConfirmed, getConfirmedEvent } from "../../lib/grantUtils";
 
-export default function GrantList({ grants, rsuData, liveData, onDelete }) {
+export default function GrantList({ grants, rsuData, liveData, onDelete, onUpdate }) {
   const [expanded, setExpanded] = useState({});
+  const [sortBy, setSortBy] = useState("grant_date");
   const toggle = (id) => setExpanded(e => ({ ...e, [id]: !e[id] }));
 
   const schedules = useMemo(
     () => Object.fromEntries(grants.map(g => [g.id, generateVestSchedule(g)])),
     [grants]
   );
+  const sortedGrants = useMemo(() => [...grants].sort((a, b) => {
+    if (sortBy === "value") return (Number(b.total_units) || 0) - (Number(a.total_units) || 0);
+    return new Date(b.grant_date || 0) - new Date(a.grant_date || 0);
+  }), [grants, sortBy]);
 
   if (!grants.length) return (
     <div style={{ textAlign:"center", padding:"40px", color:T.textMuted, fontSize:"14px" }}>
@@ -20,7 +25,15 @@ export default function GrantList({ grants, rsuData, liveData, onDelete }) {
 
   return (
     <div style={{ display:"flex", flexDirection:"column", gap:"14px" }}>
-      {grants.map(grant => {
+      <div style={{ display:"flex", justifyContent:"flex-end", alignItems:"center", gap:"8px" }}>
+        <span style={{ fontSize:"11px", color:T.textMuted }}>Sort schedule</span>
+        <select value={sortBy} onChange={e=>setSortBy(e.target.value)}
+          style={{ padding:"6px 10px", background:T.card, border:`1px solid ${T.border}`, borderRadius:"7px", color:T.text, fontSize:"12px" }}>
+          <option value="grant_date">Grant date</option>
+          <option value="value">Value / units</option>
+        </select>
+      </div>
+      {sortedGrants.map(grant => {
         const schedule   = schedules[grant.id] || [];
         const confirmed  = schedule.filter(v => isConfirmed(v.vest_date, grant.person, grant.stock, rsuData)).length;
         const total      = schedule.length;
@@ -103,8 +116,17 @@ export default function GrantList({ grants, rsuData, liveData, onDelete }) {
                           opacity: !confirmed && past ? 0.55 : 1,
                           background: confirmed ? T.accent+"08" : "transparent" }}>
                           <td style={{ padding:"9px 14px", color:T.textMuted, fontSize:"11px" }}>{i+1}</td>
-                          <td style={{ padding:"9px 14px", fontFamily:"'JetBrains Mono',monospace", color:T.text }}>
-                            {new Date(v.vest_date).toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"})}
+                          <td style={{ padding:"9px 14px" }}>
+                            <input type="date" value={v.vest_date}
+                              onChange={e => {
+                                const next = grant.vesting_type === "custom"
+                                  ? (grant.vesting_schedule || []).map((row, idx) => idx === i ? { ...row, vest_date:e.target.value } : row)
+                                  : { ...(grant.vest_date_overrides || {}), [i]: e.target.value };
+                                onUpdate?.(grant.id, grant.vesting_type === "custom"
+                                  ? { vesting_schedule: next }
+                                  : { vest_date_overrides: next });
+                              }}
+                              style={{ padding:"5px 7px", background:T.bg, border:`1px solid ${T.border}`, borderRadius:"6px", color:T.text, fontSize:"11px" }}/>
                           </td>
                           <td style={{ padding:"9px 14px", textAlign:"right", fontFamily:"'JetBrains Mono',monospace", color:T.textDim }}>
                             {v.units}

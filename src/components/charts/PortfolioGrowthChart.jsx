@@ -6,13 +6,22 @@ import {
 } from "recharts";
 import { T } from "../../lib/theme";
 import { getMonthlyHistory } from "../../lib/priceHistory";
+import { normalizeSymbol } from "../../lib/twelveData";
 
 // ── Benchmarks ────────────────────────────────────────────────────────────────
 const BENCHMARKS = [
-  { key:"nifty", label:"Nifty 50",      symbol:"NIFTY 50",       color:T.blue,    type:"stock" },
-  { key:"sp500", label:"S&P 500 (₹)",   symbol:"S&P 500",        color:T.purple,  type:"stock" },
-  { key:"gold",  label:"Gold",           symbol:"GOLDBEES:NSE",  color:"#EAB308", type:"stock" },
+  { key:"nifty", label:"Nifty 50",      symbols:["NIFTY 50", "NIFTYBEES:NSE"], color:T.blue,    type:"stock" },
+  { key:"sp500", label:"S&P 500 (₹)",   symbols:["S&P 500", "SPY"],          color:T.purple,  type:"stock" },
+  { key:"gold",  label:"Gold",           symbols:["GOLDBEES:NSE", "GLD"],      color:"#EAB308", type:"stock" },
 ];
+
+async function getBenchmarkHistory(benchmark) {
+  for (const symbol of benchmark.symbols) {
+    const history = await getMonthlyHistory(symbol, benchmark.type);
+    if (Object.keys(history).length > 0) return history;
+  }
+  return {};
+}
 
 const RANGES = [
   { label:"1M",  months:1  },
@@ -244,7 +253,7 @@ export default function PortfolioGrowthChart({ equityHoldings, liveData }) {
       if (h.type === "us_stock" && h.symbol && (h.quantity||0) > 0)
         m.set(h.symbol, "stock");
       else if (h.type === "in_stock" && h.symbol && (h.quantity||0) > 0)
-        m.set(h.symbol, "stock");
+        m.set(normalizeSymbol(h.symbol, "NSE"), "stock");
       else if (h.type === "mf" && h.schemeCode && (h.units||0) > 0)
         m.set(String(h.schemeCode), "mf");
     }
@@ -269,7 +278,7 @@ export default function PortfolioGrowthChart({ equityHoldings, liveData }) {
           getMonthlyHistory("USDINR=X", "stock").catch(() => ({})),
           Promise.allSettled(
             BENCHMARKS.map(b =>
-              getMonthlyHistory(b.symbol, b.type).then(h => [b.key, h])
+              getBenchmarkHistory(b).then(h => [b.key, h])
             )
           ),
         ]);
@@ -314,7 +323,7 @@ export default function PortfolioGrowthChart({ equityHoldings, liveData }) {
           const p = nearestPrice(portfolioHistories[h.symbol] || {}, ym);
           val += p != null ? h.quantity * p * fx : (h.costBasisINR || 0);
         } else if (h.type === "in_stock") {
-          const sym = h.symbol;
+          const sym = normalizeSymbol(h.symbol, "NSE");
           const p   = nearestPrice(portfolioHistories[sym] || {}, ym);
           val += p != null ? h.quantity * p : (h.costBasisINR || 0);
         } else if (h.type === "mf" && (h.units||0) > 0) {
